@@ -1706,13 +1706,10 @@
     // TIMEZONE HELPER
     // ═══════════════════════════════════
     function datetimeLocalToUTC(datetimeLocalString) {
-      // Convert datetime-local string (e.g., "2024-04-27T14:00") to UTC ISO string
-      // datetimeLocalString is interpreted by JS as UTC, but it's actually local time
-      // We need to subtract the timezone offset to get actual UTC time
-      const dt = new Date(datetimeLocalString);
-      const offset = dt.getTimezoneOffset() * 60000; // Convert minutes to milliseconds
-      const utcTime = new Date(dt.getTime() - offset); // SUBTRACT offset to get real UTC
-      return utcTime.toISOString();
+      // new Date("YYYY-MM-DDTHH:mm") is parsed as LOCAL time by browsers
+      // .toISOString() converts it correctly to UTC
+      if (!datetimeLocalString) return '';
+      return new Date(datetimeLocalString).toISOString();
     }
 
     // ═══════════════════════════════════
