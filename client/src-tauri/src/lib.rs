@@ -234,10 +234,18 @@ struct MonitorState {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[tauri::command]
+async fn close_exam_window(app: AppHandle) {
+    log::info!("🔒 Exam submitted — closing ProctorShield window");
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.close();
+    }
+}
 pub fn run() {
     let monitor_active = Arc::new(AtomicBool::new(false));
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_deep_link::init())
         .manage(MonitorState {
             active: monitor_active.clone(),
         })
@@ -262,7 +270,9 @@ pub fn run() {
             get_blacklist,
             start_process_monitor,
             stop_process_monitor,
+            close_exam_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+

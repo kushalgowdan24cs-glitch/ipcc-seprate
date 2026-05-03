@@ -11,11 +11,10 @@ import bcrypt
 import logging
 from uuid import UUID
 from datetime import datetime, timedelta, timezone
-
-from fastapi import APIRouter, Request, HTTPException
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import APIRouter, Request, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
-
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/erp", tags=["erp-auth"])
 
@@ -210,4 +209,70 @@ async def me(request: Request):
         "name":  row["name"],
         "email": row["email"],
         "role":  row["role"],
+    }
+
+# ── POST /erp/generate-exam-token ────────────────────────────────────────
+class ExamTokenRequest(BaseModel):
+    exam_code: str
+
+@router.post("/generate-exam-token")
+async def generate_exam_token(
+    body: ExamTokenRequest,
+    request: Request,
+    credentials: HTTPAuthorizationCredentials = Depends(HTTPBearer()),
+):
+    """
+    Called by student dashboard after clicking Start Exam.
+    Validates student login token, returns an ERP exam JWT
+    with exam_code embedded — compatible with Tauri preflight.
+    """
+    token = credentials.credentials
+    try:
+        payload = jwt.decode(token, ERP_JWT_SECRET, algorithms=["HS256"])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expired")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Invalid token")
+
+    if payload.get("role") != "student":
+        raise HTTPException(status_code=403, detail="Student access only")
+
+    student_id = payload["sub"]
+    name       = payload.get("name", "Student")
+
+    pool = request.app.state.db_pool
+    async with pool.acquire() as conn:
+        # Verify exam exists and is published
+        exam = await conn.fetchrow(
+            "SELECT exam_code, title FROM erp_exams WHERE exam_code = $1 AND is_published = TRUE",
+            body.exam_code,
+        )
+        if not exam:
+            raise HTTPException(status_code=404, detail="Exam not found or not published")
+
+        # Verify student is registered
+        student = await conn.fetchrow(
+            "SELECT id FROM erp_students WHERE id = $1",
+            UUID(student_id),
+        )
+        if not student:
+            raise HTTPException(status_code=404, detail="Student profile not found")
+
+    # Generate Tauri-compatible ERP JWT
+    exam_token = jwt.encode(
+        {
+            "sub":       student_id,
+            "name":      name,
+            "exam_code": body.exam_code,
+            "exp":       datetime.now(timezone.utc) + timedelta(hours=2),
+            "iat":       datetime.now(timezone.utc),
+        },
+        ERP_JWT_SECRET,
+        algorithm="HS256",
+    )
+
+    return {
+        "exam_token": exam_token,
+        "exam_code":  body.exam_code,
+        "student_id": student_id,
     }

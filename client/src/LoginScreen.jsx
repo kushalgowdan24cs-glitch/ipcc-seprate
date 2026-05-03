@@ -25,6 +25,32 @@ export default function LoginScreen({ onJoin }) {
     preloadAIModels();
   }, []);
 
+  // Auto-fill token and exam code from URL params
+  // (when opened from student dashboard via deep link)
+  useEffect(() => {
+    // Handle Tauri deep link
+    const setupDeepLink = async () => {
+      try {
+        const { onOpenUrl } = await import('@tauri-apps/plugin-deep-link');
+        await onOpenUrl((urls) => {
+          const url = new URL(urls[0]);
+          const token = url.searchParams.get('token');
+          const examCode = url.searchParams.get('exam_code');
+          if (token) setErpToken(decodeURIComponent(token));
+          if (examCode) setExamCode(examCode);
+        });
+      } catch {
+        // Not in Tauri or plugin not available — use URL params instead
+        const params = new URLSearchParams(window.location.search);
+        const urlToken = params.get('erp_token');
+        const urlExamCode = params.get('exam_code');
+        if (urlToken) setErpToken(urlToken);
+        if (urlExamCode) setExamCode(urlExamCode);
+      }
+    };
+    setupDeepLink();
+  }, []);
+
   const launchSecureExam = async () => {
     const isTauri = typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
     if (!isTauri) {
@@ -142,9 +168,9 @@ export default function LoginScreen({ onJoin }) {
         const startErr = await startRes.json().catch(() => ({}));
         throw new Error(startErr.detail || 'Failed to start exam');
       }
-      
 
-     
+
+
 
       await launchSecureExam();
 

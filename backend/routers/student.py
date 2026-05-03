@@ -372,6 +372,8 @@ async def get_exam_questions(
                 detail=f"Exam already {submission['status']}"
             )
 
+        import json
+
         rows = await conn.fetch(
             """
             SELECT
@@ -388,26 +390,39 @@ async def get_exam_questions(
             UUID(exam_id),
         )
 
+    def parse_json_field(val):
+        """Safely parse JSONB field — asyncpg returns it as string or dict."""
+        if val is None:
+            return None
+        if isinstance(val, str):
+            try:
+                return json.loads(val)
+            except Exception:
+                return None
+        return val  # already a dict/list
+
     questions = []
     for r in rows:
-        q = {
-            "id":            str(r["id"]),
-            "question_type": r["question_type"],
-            "title":         r["title"],
-            "marks":         float(r["marks"]),
-            "order_index":   r["order_index"],
-            "is_required":   r["is_required"],
-        }
-        if r["options"]:         q["options"]          = r["options"]
-        if r["description"]:     q["description"]      = r["description"]
-        if r["input_format"]:    q["input_format"]     = r["input_format"]
-        if r["output_format"]:   q["output_format"]    = r["output_format"]
-        if r["constraints"]:     q["constraints"]      = r["constraints"]
-        if r["time_limit_ms"]:   q["time_limit_ms"]    = r["time_limit_ms"]
-        if r["memory_limit_mb"]: q["memory_limit_mb"]  = r["memory_limit_mb"]
-        if r["left_items"]:      q["left_items"]       = r["left_items"]
-        if r["right_items"]:     q["right_items"]      = r["right_items"]
-        questions.append(q)
+        questions.append({
+            "id":              str(r["id"]),
+            "question_type":   r["question_type"],
+            "title":           r["title"],
+            "marks":           float(r["marks"]),
+            "order_index":     r["order_index"],
+            "is_required":     r["is_required"],
+            "description":     r["description"],
+            "input_format":    r["input_format"],
+            "output_format":   r["output_format"],
+            "constraints":     r["constraints"],
+            "time_limit_ms":   r["time_limit_ms"],
+            "memory_limit_mb": r["memory_limit_mb"],
+            # JSONB fields — parse safely
+            "options":         parse_json_field(r["options"]),
+            "correct_options": parse_json_field(r["correct_options"]),
+            "test_cases":      parse_json_field(r["test_cases"]),
+            "left_items":      parse_json_field(r["left_items"]),
+            "right_items":     parse_json_field(r["right_items"]),
+        })
 
     return {
         "exam_id":       exam_id,

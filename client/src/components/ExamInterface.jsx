@@ -86,7 +86,10 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
               const raw = typeof q.test_cases === 'string' ? JSON.parse(q.test_cases) : (q.test_cases || []);
               return raw.filter(tc => !tc.is_hidden).map(tc => ({ input: tc.input, expected: tc.expected_output }));
             } catch { return []; }
+            console.log('testCases raw:', q.test_cases);
+            console.log('testCases mapped:', raw);
           })(),
+
 
           // MCQ specific
           options: (() => {
@@ -107,8 +110,7 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
               return Array.isArray(raw) && raw.length > 1;
             } catch { return false; }
           })(),
-          correctOptions: q.correct_options || [],
-          isMultiCorrect: (q.correct_options || []).length > 1,
+
 
           // One word / short answer
           expectedAnswer: q.expected_answer || '',
@@ -120,8 +122,11 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
 
         console.log('RAW first question options:', data.questions?.[0]?.options);
         console.log('MAPPED first question options:', mapped[0]?.options);
+        console.log('RAW first question test_cases:', data.questions?.[0]?.test_cases);
+        console.log('MAPPED first question testCases:', mapped[0]?.testCases);
 
         setQuestions(mapped);
+        console.log('First question full mapped:', JSON.stringify(mapped[0], null, 2));
 
         // Init code state for coding questions
         const codeInit = {};
@@ -508,6 +513,16 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
   const handleSubmitExam = async () => {
     if (!sessionData?.examId || !sessionData?.erpToken) {
       alert('Exam submitted! (Demo mode)');
+      // Close Tauri window
+      const isTauri = typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
+      if (isTauri) {
+        const { invoke } = await import('@tauri-apps/api/core');
+        await invoke('stop_process_monitor');
+        setTimeout(async () => {
+          const { getCurrentWindow } = await import('@tauri-apps/api/window');
+          await getCurrentWindow().close();
+        }, 2000);
+      }
       return;
     }
 
@@ -553,6 +568,21 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
       if (!res.ok) throw new Error(data.detail || 'Submission failed');
 
       alert(`✅ Exam submitted successfully!\nSubmission ID: ${data.submission_id}`);
+
+      // Auto-close Tauri after 3 seconds
+      const isTauri = typeof window !== 'undefined' && !!window.__TAURI_INTERNALS__;
+      if (isTauri) {
+        setTimeout(async () => {
+          try {
+            const { invoke } = await import('@tauri-apps/api/core');
+            await invoke('stop_process_monitor');
+            await invoke('close_exam_window');
+          } catch (e) {
+            console.warn('Close window failed:', e);
+            window.close();
+          }
+        }, 3000);
+      }
 
     } catch (err) {
       console.error('Submit error:', err);
@@ -713,22 +743,45 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
               <div className="pointer-events-none absolute inset-0 flex -rotate-45 transform items-center justify-center whitespace-nowrap text-6xl font-black tracking-widest text-slate-900 opacity-[0.02] select-none">DIVYANSH_RNSIT</div>
               <p className="mb-5 text-slate-600">{currentQuestion.description}</p>
 
-              <div className="mb-6">
-                <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-900">
-                  <LayoutTemplate size={14} className="text-indigo-500" /> Input Format
-                </h3>
-                <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-[#0f172a] p-5 font-mono text-[13px] leading-loose text-indigo-200 shadow-inner">
-                  <div className="absolute left-0 top-0 h-full w-1 bg-indigo-500" />
-                  {currentQuestion.inputFormat.map((line) => (
-                    <div key={line}>{line}</div>
+              {/* Input Format — only show if exists */}
+              {currentQuestion.inputFormat && currentQuestion.inputFormat.length > 0 && currentQuestion.inputFormat[0] && (
+                <div className="mb-6">
+                  <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-900">
+                    <LayoutTemplate size={14} className="text-indigo-500" /> Input Format
+                  </h3>
+                  <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-[#0f172a] p-5 font-mono text-[13px] leading-loose text-indigo-200 shadow-inner">
+                    <div className="absolute left-0 top-0 h-full w-1 bg-indigo-500" />
+                    {currentQuestion.inputFormat.map((line, i) => (
+                      <div key={i}>{line}</div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Output Format — only show if exists */}
+              {currentQuestion.outputFormat && currentQuestion.outputFormat.length > 0 && currentQuestion.outputFormat[0] && (
+                <div className="mb-6">
+                  <h3 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-slate-900">
+                    <LayoutTemplate size={14} className="text-indigo-500" /> Output Format
+                  </h3>
+                  <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-[#0f172a] p-5 font-mono text-[13px] leading-loose text-indigo-200 shadow-inner">
+                    <div className="absolute left-0 top-0 h-full w-1 bg-green-500" />
+                    {currentQuestion.outputFormat.map((line, i) => (
+                      <div key={i}>{line}</div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Constraints — only show if exists */}
+              {currentQuestion.constraints && currentQuestion.constraints.length > 0 && currentQuestion.constraints[0] && (
+                <div className="mb-6 rounded-xl border border-amber-200/60 bg-amber-50 p-4 text-sm text-amber-800">
+                  <strong className="mb-1 block font-bold">Constraints:</strong>
+                  {currentQuestion.constraints.map((line, i) => (
+                    <div key={i}>{line}</div>
                   ))}
                 </div>
-              </div>
-
-              <div className="rounded-xl border border-amber-200/60 bg-amber-50 p-4 text-sm text-amber-800">
-                <strong className="mb-1 block font-bold">Optimization Note:</strong>
-                Constraints are tuned for optimized shortest-path logic. Think in layered states to represent before-override, in-override, and after-override transitions.
-              </div>
+              )}
 
               {/* Non-coding question answer UI */}
               {currentQuestion.type !== 'coding' && (
