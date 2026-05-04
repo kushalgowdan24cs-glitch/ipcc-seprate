@@ -13,10 +13,10 @@ export default function FaceVerifyStep({ studentData, onNext }) {
   const [blinkCount, setBlinkCount] = useState(0);
   const [blinkProgress, setBlinkProgress] = useState(0);
   const [selectedUser, setSelectedUser] = useState(
-  (studentData?.erpPhotoUrl || '/student_profile.jpg')
-    .replace('http://127.0.0.1:8000', '')
-    .replace('http://localhost:8000', '')
-);
+    (studentData?.erpPhotoUrl || '/student_profile.jpg')
+      .replace('http://127.0.0.1:8000', '')
+      .replace('http://localhost:8000', '')
+  );
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
   const erpPhotoRef = useRef(null);
@@ -414,7 +414,7 @@ export default function FaceVerifyStep({ studentData, onNext }) {
                       ? studentData.erpPhotoUrl
                         .replace('http://127.0.0.1:8000', '')
                         .replace('http://localhost:8000', '')
-                      : '/student_profile.jpg'
+                      : `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(studentData?.studentName || 'Student')}`
                   }
                   alt="ERP Profile"
                   onError={(e) => {

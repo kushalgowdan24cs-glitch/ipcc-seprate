@@ -8,6 +8,7 @@
 #   - DO NOT modify exam_sessions, violations, or any existing table
 # ─────────────────────────────────────────────────────────────────────────────
 
+import ast
 import os
 import jwt
 import json
@@ -324,7 +325,26 @@ async def get_exam_questions(
     student_id = payload["sub"]
     pool = request.app.state.db_pool
 
+    def parse_json_field(val):
+        if val is None:
+            return None
+        if isinstance(val, str):
+            stripped = val.strip()
+            if stripped == '':
+                return []
+            try:
+                return json.loads(stripped)
+            except Exception:
+                try:
+                    # Handle Python-style JSON (single quotes) or malformed stored records.
+                    return ast.literal_eval(stripped)
+                except Exception:
+                    return None
+        return val
+
     async with pool.acquire() as conn:
+
+        # Check submission exists
         submission = await conn.fetchrow(
             """
             SELECT id, status FROM erp_submissions
@@ -335,13 +355,13 @@ async def get_exam_questions(
         )
         if not submission:
             raise HTTPException(status_code=403, detail="Start the exam first")
-        if submission["status"] != "in_progress":
+        if submission["status"] not in ("in_progress", "submitted"):
             raise HTTPException(
                 status_code=400,
                 detail=f"Exam already {submission['status']}",
             )
 
-        # Verify exam is published
+        # Check exam is published
         exam_check = await conn.fetchrow(
             "SELECT id, is_published FROM erp_exams WHERE id = $1",
             UUID(exam_id),
@@ -350,37 +370,16 @@ async def get_exam_questions(
             raise HTTPException(status_code=404, detail="Exam not found")
         if not exam_check["is_published"]:
             raise HTTPException(status_code=403, detail="Exam is not published yet")
-        
-        # Verify student has started the exam from dashboard
-        submission = await conn.fetchrow(
-            """
-            SELECT id, status FROM erp_submissions
-            WHERE exam_id    = $1
-              AND student_id = $2
-            """,
-            UUID(exam_id),
-            UUID(student_id),
-        )
-        if not submission:
-            raise HTTPException(
-                status_code=403,
-                detail="Please start the exam from your student dashboard first"
-            )
-        if submission["status"] not in ("in_progress", "submitted"):
-            raise HTTPException(
-                status_code=403,
-                detail=f"Exam already {submission['status']}"
-            )
 
-        import json
-
+        # Fetch questions — ALL inside the same conn block
         rows = await conn.fetch(
             """
             SELECT
                 id, question_type, title, marks, order_index, is_required,
                 options, correct_options,
                 description, input_format, output_format,
-                constraints, time_limit_ms, memory_limit_mb,
+                "constraints" AS constraint_text,
+                time_limit_ms, memory_limit_mb,
                 test_cases,
                 left_items, right_items
             FROM erp_questions
@@ -390,43 +389,35 @@ async def get_exam_questions(
             UUID(exam_id),
         )
 
-    def parse_json_field(val):
-        """Safely parse JSONB field — asyncpg returns it as string or dict."""
-        if val is None:
-            return None
-        if isinstance(val, str):
-            try:
-                return json.loads(val)
-            except Exception:
-                return None
-        return val  # already a dict/list
+        # Build questions list INSIDE conn block while rows are valid
+        questions = []
+        for r in rows:
+            questions.append({
+                "id":              str(r["id"]),
+                "question_type":   r["question_type"],
+                "title":           r["title"],
+                "marks":           float(r["marks"]),
+                "order_index":     r["order_index"],
+                "is_required":     r["is_required"],
+                "description":     r["description"],
+                "input_format":    r["input_format"],
+                "output_format":   r["output_format"],
+                "constraints":     r["constraint_text"],
+                "time_limit_ms":   r["time_limit_ms"],
+                "memory_limit_mb": r["memory_limit_mb"],
+                "options":         parse_json_field(r["options"]),
+                "correct_options": parse_json_field(r["correct_options"]),
+                "test_cases":      parse_json_field(r["test_cases"]),
+                "left_items":      parse_json_field(r["left_items"]),
+                "right_items":     parse_json_field(r["right_items"]),
+            })
 
-    questions = []
-    for r in rows:
-        questions.append({
-            "id":              str(r["id"]),
-            "question_type":   r["question_type"],
-            "title":           r["title"],
-            "marks":           float(r["marks"]),
-            "order_index":     r["order_index"],
-            "is_required":     r["is_required"],
-            "description":     r["description"],
-            "input_format":    r["input_format"],
-            "output_format":   r["output_format"],
-            "constraints":     r["constraints"],
-            "time_limit_ms":   r["time_limit_ms"],
-            "memory_limit_mb": r["memory_limit_mb"],
-            # JSONB fields — parse safely
-            "options":         parse_json_field(r["options"]),
-            "correct_options": parse_json_field(r["correct_options"]),
-            "test_cases":      parse_json_field(r["test_cases"]),
-            "left_items":      parse_json_field(r["left_items"]),
-            "right_items":     parse_json_field(r["right_items"]),
-        })
+        sub_id = str(submission["id"])
 
+    # Return AFTER conn block closes
     return {
         "exam_id":       exam_id,
-        "submission_id": str(submission["id"]),
+        "submission_id": sub_id,
         "questions":     questions,
     }
 

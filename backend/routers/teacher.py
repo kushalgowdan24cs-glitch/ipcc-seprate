@@ -79,6 +79,17 @@ class AddQuestionRequest(BaseModel):
     expected_answer: str | None = None
     description: str | None = None
     test_cases: list | None = None
+    
+    # Coding-specific
+    input_format: str | None = None
+    output_format: str | None = None
+    constraints: str | None = None
+    time_limit_ms: int | None = None
+    memory_limit_mb: int | None = None
+    
+    # Match following
+    left_items: list | None = None
+    right_items: list | None = None
 
 
 # ═══════════════════════════════════════════════
@@ -150,9 +161,11 @@ async def add_question(
             INSERT INTO erp_questions (
                 exam_id, question_type, title, marks, order_index,
                 options, correct_options, expected_answer,
-                description, test_cases
+                description, input_format, output_format, constraints,
+                time_limit_ms, memory_limit_mb, test_cases,
+                left_items, right_items
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
             """,
             UUID(body.exam_id),
             body.question_type,
@@ -163,7 +176,14 @@ async def add_question(
             json.dumps(body.correct_options) if body.correct_options else None,
             body.expected_answer,
             body.description,
+            body.input_format,
+            body.output_format,
+            body.constraints,
+            body.time_limit_ms,
+            body.memory_limit_mb,
             json.dumps(body.test_cases) if body.test_cases else None,
+            json.dumps(body.left_items) if body.left_items else None,
+            json.dumps(body.right_items) if body.right_items else None,
         )
 
     return {"message": "Question added successfully"}

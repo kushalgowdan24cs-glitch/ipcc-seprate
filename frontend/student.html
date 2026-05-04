@@ -30,8 +30,8 @@
       --text: #e8eaf2;
       --muted: #6b7280;
       --muted2: #9ca3af;
-      --font-h: 'Syne', sans-serif;
-      --font-b: 'DM Sans', sans-serif;
+      --font-h: times new roman, sans-serif;
+      --font-b: times new roman, sans-serif;
       --r: 12px;
       --r-sm: 8px;
       --r-lg: 18px;
@@ -1886,10 +1886,12 @@
           Step 3 — Open ProctorShield App
         </div>
         <div style="font-size:13px;color:var(--muted2);line-height:1.7">
-          1. Open the <strong style="color:var(--text)">ProctorShield</strong> desktop app<br>
-          2. Enter the <strong style="color:var(--accent)">Exam Code</strong> above<br>
-          3. Paste the <strong style="color:var(--purple)">Secure Token</strong> above<br>
-          4. Click <strong style="color:var(--green)">Launch Secure Exam</strong>
+          1. The <strong style="color:var(--text)">ProctorShield</strong> app should already be open<br>
+          2. Copy the <strong style="color:var(--accent)">Exam Code</strong> → paste in app<br>
+          3. Copy the <strong style="color:var(--purple)">Secure Token</strong> → paste in app<br>
+          4. Click <strong style="color:var(--green)">Launch Secure Exam</strong> in the app ,.
+
+
         </div>
       </div>
 
@@ -1912,8 +1914,13 @@
 
       document.body.appendChild(modal);
 
-      // Auto-trigger Tauri deep link
-      window.location.href = `proctorshield://join?exam_code=${examCode}&token=${encodeURIComponent(examToken)}`;
+      // Open Tauri dev server directly with token pre-filled in URL
+      // Navigate current Tauri window OR open new window
+      const tauriUrl = `https://localhost:5173?erp_token=${encodeURIComponent(examToken)}&exam_code=${encodeURIComponent(examCode)}`;
+
+      // Try to focus existing Tauri window if open
+      const tauriWin = window.open(tauriUrl, 'proctorshield-exam', 'width=1024,height=768');
+      if (tauriWin) tauriWin.focus();
     }
 
     function copyText(text, btnId) {

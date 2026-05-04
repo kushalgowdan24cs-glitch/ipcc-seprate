@@ -12,7 +12,7 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
   const [showCameraPreview, setShowCameraPreview] = useState(true);
   const [showQR, setShowQR] = useState(false);
   const [language, setLanguage] = useState('python');
-  const [activeTab, setActiveTab] = useState('output');
+  const [activeTab, setActiveTab] = useState('tests');
   const [isExecuting, setIsExecuting] = useState(false);
   const [consoleOutput, setConsoleOutput] = useState('[INFO] Waiting for execution...\n');
   const [questions, setQuestions] = useState([]);
@@ -79,17 +79,33 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
           // Coding specific
           inputFormat: q.input_format ? [q.input_format] : [],
           outputFormat: q.output_format ? [q.output_format] : [],
-          constraints: q.constraints ? [q.constraints] : [],
+          constraints: (() => {
+            try {
+              if (!q.constraints) return [];
+              // Handle both string and array
+              return Array.isArray(q.constraints) ? q.constraints : [String(q.constraints)];
+            } catch { return []; }
+          })(),
           starterCode: `def solve(input_str):\n    # Write your solution here\n    return ""\n\nif __name__ == "__main__":\n    import sys\n    data = sys.stdin.read()\n    print(solve(data))`,
           testCases: (() => {
             try {
-              const raw = typeof q.test_cases === 'string' ? JSON.parse(q.test_cases) : (q.test_cases || []);
-              return raw.filter(tc => !tc.is_hidden).map(tc => ({ input: tc.input, expected: tc.expected_output }));
+              const raw = typeof q.test_cases === 'string'
+                ? JSON.parse(q.test_cases)
+                : (q.test_cases || []);
+              if (!Array.isArray(raw)) return [];
+              return raw
+                .filter(tc => {
+                  const hidden = tc?.is_hidden;
+                  return hidden !== true && String(hidden).toLowerCase() !== 'true';
+                })
+                .map(tc => ({
+                  input: (tc.input || '').replace(/^"|"$/g, '').replace(/\\"/g, '"'),
+                  expected: (tc.expected_output || tc.expected || '')
+                    .replace(/^"|"$/g, '').replace(/\\"/g, '"'),
+                }));
             } catch { return []; }
-            console.log('testCases raw:', q.test_cases);
-            console.log('testCases mapped:', raw);
-          })(),
 
+          })(),
 
           // MCQ specific
           options: (() => {
@@ -124,6 +140,12 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
         console.log('MAPPED first question options:', mapped[0]?.options);
         console.log('RAW first question test_cases:', data.questions?.[0]?.test_cases);
         console.log('MAPPED first question testCases:', mapped[0]?.testCases);
+        console.log('RAW first question input_format:', data.questions?.[0]?.input_format);
+        console.log('RAW first question output_format:', data.questions?.[0]?.output_format);
+        console.log('RAW first question constraints:', data.questions?.[0]?.constraints);
+        console.log('MAPPED first question inputFormat:', mapped[0]?.inputFormat);
+        console.log('MAPPED first question outputFormat:', mapped[0]?.outputFormat);
+        console.log('MAPPED first question constraints:', mapped[0]?.constraints);
 
         setQuestions(mapped);
         console.log('First question full mapped:', JSON.stringify(mapped[0], null, 2));
@@ -982,32 +1004,36 @@ export default function ExamInterface({ studentName = 'Student', sessionData = n
                       <pre className={`whitespace-pre-wrap ${consoleOutput.includes('Error') ? 'text-red-400' : 'text-slate-300'}`}>{consoleOutput}</pre>
                     ) : (
                       <div className="w-full">
-                        <table className="w-full border-collapse text-left">
-                          <thead>
-                            <tr className="border-b border-slate-700 text-xs uppercase tracking-wider text-slate-500">
-                              <th className="px-3 py-2">#</th>
-                              <th className="px-3 py-2">Input</th>
-                              <th className="px-3 py-2">Expected</th>
-                              <th className="px-3 py-2">Status</th>
-                            </tr>
-                          </thead>
-                          <tbody className="text-[13px] text-slate-300">
-                            {currentQuestion.testCases.map((testCase, index) => {
-                              const result = currentResults[index];
-                              const status = result ? result.status : 'Hidden';
-                              const statusColor = status === 'Passed' ? 'text-emerald-400' : status === 'Hidden' ? 'text-slate-400' : 'text-rose-400';
+                        {(!currentQuestion.testCases || currentQuestion.testCases.length === 0) ? (
+                          <div className="text-slate-400">No visible test cases are available for this question.</div>
+                        ) : (
+                          <table className="w-full border-collapse text-left">
+                            <thead>
+                              <tr className="border-b border-slate-700 text-xs uppercase tracking-wider text-slate-500">
+                                <th className="px-3 py-2">#</th>
+                                <th className="px-3 py-2">Input</th>
+                                <th className="px-3 py-2">Expected</th>
+                                <th className="px-3 py-2">Status</th>
+                              </tr>
+                            </thead>
+                            <tbody className="text-[13px] text-slate-300">
+                              {(currentQuestion.testCases || []).map((testCase, index) => {
+                                const result = currentResults[index];
+                                const status = result ? result.status : 'Hidden';
+                                const statusColor = status === 'Passed' ? 'text-emerald-400' : status === 'Hidden' ? 'text-slate-400' : 'text-rose-400';
 
-                              return (
-                                <tr key={`${currentQuestion.id}-${index}`} className="border-b border-slate-800/50 hover:bg-slate-800/20">
-                                  <td className="px-3 py-3">{index + 1}</td>
-                                  <td className="px-3 py-3 font-mono">{testCase.input.trim() || '<empty>'}</td>
-                                  <td className="px-3 py-3 font-mono">{testCase.expected}</td>
-                                  <td className="px-3 py-3"><span className={statusColor}>{status}</span></td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                                return (
+                                  <tr key={`${currentQuestion.id}-${index}`} className="border-b border-slate-800/50 hover:bg-slate-800/20">
+                                    <td className="px-3 py-3">{index + 1}</td>
+                                    <td className="px-3 py-3 font-mono">{testCase.input.trim() || '<empty>'}</td>
+                                    <td className="px-3 py-3 font-mono">{testCase.expected}</td>
+                                    <td className="px-3 py-3"><span className={statusColor}>{status}</span></td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        )}
                       </div>
                     )}
                   </div>
